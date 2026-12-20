@@ -82,7 +82,7 @@ function setD(v) {
   renderInstruments();
 }
 function setX(v) {
-  st.x = Math.min(st.b, Math.max(0, Math.round(v * 10) / 10));
+  st.x = Math.min(st.b, Math.max(0, Math.round(v * 100) / 100));
   $('xSlider').value = st.x;
   sim?.setX(st.x);
   renderInstruments();
@@ -251,6 +251,23 @@ createScene($('viewport')).then((s) => {
   badge.textContent = s.source === 'glb' ? 'модель: Blender (setup.glb)' : 'модель: упрощённая заглушка';
   badge.classList.toggle('glb', s.source === 'glb');
   $('btnView').addEventListener('click', () => s.resetView());
+  // Мышью в 3D: тянуть нижнюю пластину/каретку, крутить маховик (Shift — точнее), кнопки LCR-метра.
+  const acc = { x: 0, d: 0 }; // накопитель, чтобы медленное движение мыши не терялось при округлении до 0,01 мм
+  s.on('drag', (axis, deltaMm) => {
+    acc[axis] += deltaMm;
+    const step = Math.trunc(acc[axis] * 100) / 100;
+    if (!step) return;
+    acc[axis] -= step;
+    if (axis === 'x') setX(st.x + step); else setD(st.d + step);
+  });
+  s.on('button', (name) => {
+    if (name === 'LCR_Btn_Power') $('lcrPower').click();
+    if (name === 'LCR_Btn_Freq') {
+      const sel = $('lcrFreq');
+      sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+      sel.dispatchEvent(new Event('change'));
+    }
+  });
   applyParams();
   window.__sim = { st, sim, trueC }; // для отладки и тестов
 }).catch((e) => {

@@ -1,0 +1,233 @@
+{
+  "units": "m",
+  "up": "+Y (glTF)",
+  "zero_state": {
+    "x_mm": 150,
+    "d_mm": 0
+  },
+  "axes": {
+    "X_Axis": {
+      "type": "translate",
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "param": "x",
+      "offset_m_at_param": "x/1000 - 0.150",
+      "range_param_mm": [
+        0,
+        150
+      ]
+    },
+    "Z_Axis": {
+      "type": "translate",
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "param": "d",
+      "offset_m_at_param": "d/1000",
+      "range_param_mm": [
+        0,
+        50
+      ]
+    },
+    "HeightGauge_Knob": {
+      "type": "rotate",
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "pivot_m": [
+        0.103,
+        0.198,
+        -0.146
+      ],
+      "note": "ось маховика микроподачи, pivot узла совпадает с осью; например 1 оборот = 1 мм"
+    }
+  },
+  "morphs": {
+    "Cable_Lower": {
+      "target": "x0",
+      "weight": "(150 - x) / 150",
+      "note": "кабель нижней пластины: 0 при x = 150, 1 при x = 0"
+    },
+    "Cable_Upper": {
+      "target": "d50",
+      "weight": "d / 50",
+      "note": "кабель верхней пластины: 0 при d = 0, 1 при d = 50"
+    }
+  },
+  "plates": {
+    "Plate_Upper": {
+      "size_m": [
+        0.15,
+        0.01,
+        0.15
+      ],
+      "working_face": "bottom",
+      "material": "MAT_Plate_Upper",
+      "pivot": "центр нижней грани",
+      "pivot_m_zero": [
+        0.075,
+        0.104,
+        -0.0
+      ]
+    },
+    "Plate_Lower": {
+      "size_m": [
+        0.15,
+        0.01,
+        0.15
+      ],
+      "working_face": "top",
+      "material": "MAT_Plate_Lower",
+      "pivot": "центр верхней грани",
+      "pivot_m_zero": [
+        0.075,
+        0.104,
+        -0.0
+      ]
+    }
+  },
+  "dielectric": {
+    "node": "Dielectric_Slab",
+    "material": "MAT_Dielectric",
+    "default_visible": false,
+    "pivot": "center of bottom face",
+    "size_m": [
+      0.15,
+      0.001,
+      0.15
+    ],
+    "pivot_m": [
+      0.075,
+      0.104,
+      -0.0
+    ],
+    "note": "толщина 1 мм по glTF Y — масштабировать по Y до d"
+  },
+  "displays": {
+    "Display_LCR": {
+      "material": "MAT_Display_LCR",
+      "aspect": 1.333,
+      "size_m": [
+        0.06,
+        0.045
+      ],
+      "px_hint": [
+        320,
+        240
+      ],
+      "center_m": [
+        0.42,
+        0.135028,
+        0.04543
+      ],
+      "uv": "0..1, U вправо, V вверх (как видит студент)"
+    },
+    "Display_HeightGauge": {
+      "material": "MAT_Display_HeightGauge",
+      "aspect": 3.0,
+      "size_m": [
+        0.033,
+        0.011
+      ],
+      "px_hint": [
+        300,
+        100
+      ],
+      "center_m": [
+        0.075,
+        0.2195,
+        -0.13277
+      ],
+      "uv": "0..1, U вправо, V вверх (как видит студент)"
+    },
+    "Display_Caliper": {
+      "material": "MAT_Display_Caliper",
+      "aspect": 3.0,
+      "size_m": [
+        0.036,
+        0.012
+      ],
+      "px_hint": [
+        300,
+        100
+      ],
+      "center_m": [
+        0.111,
+        0.082766,
+        0.107729
+      ],
+      "uv": "0..1, U вправо, V вверх (как видит студент)"
+    }
+  },
+  "clickable": [
+    "Carriage_Handle",
+    "HeightGauge_Knob",
+    "LCR_Btn_Auto",
+    "LCR_Btn_XDQ",
+    "LCR_Btn_Up",
+    "LCR_Btn_Down",
+    "LCR_Btn_Left",
+    "LCR_Btn_Right",
+    "LCR_Btn_OK",
+    "LCR_Btn_Hold",
+    "LCR_Btn_Speed",
+    "LCR_Btn_Range",
+    "LCR_Btn_Freq",
+    "LCR_Btn_Level",
+    "LCR_Btn_Offset",
+    "LCR_Btn_Power"
+  ],
+  "camera": "Cam_Student",
+  "materials": [
+    "MAT_Alu_Parts",
+    "MAT_Base_Alu",
+    "MAT_Brass",
+    "MAT_Cable_Black",
+    "MAT_Cable_Gray",
+    "MAT_Cable_Red",
+    "MAT_Caliper_Beam",
+    "MAT_Caliper_Btn",
+    "MAT_Caliper_Face",
+    "MAT_Clip_Black",
+    "MAT_Clip_Body",
+    "MAT_Clip_Red",
+    "MAT_Dielectric",
+    "MAT_Display_Caliper",
+    "MAT_Display_HeightGauge",
+    "MAT_Display_LCR",
+    "MAT_Gold",
+    "MAT_HG_Base_Iron",
+    "MAT_HG_Button",
+    "MAT_HG_Column_Face",
+    "MAT_HG_Frame",
+    "MAT_HG_Frame_Face",
+    "MAT_Jack_Gray",
+    "MAT_Jack_Green",
+    "MAT_Jack_Red",
+    "MAT_Knurl",
+    "MAT_LCR_Adapter",
+    "MAT_LCR_Blue",
+    "MAT_LCR_Body",
+    "MAT_LCR_Button",
+    "MAT_LCR_Panel",
+    "MAT_Plastic_Black",
+    "MAT_Plate_Lower",
+    "MAT_Plate_Upper",
+    "MAT_Rubber_Black",
+    "MAT_STEF",
+    "MAT_Seal_Red",
+    "MAT_Stainless",
+    "MAT_Steel",
+    "MAT_Steel_Black",
+    "MAT_Table_Frame",
+    "MAT_Table_Top",
+    "MAT_Zinc"
+  ]
+}

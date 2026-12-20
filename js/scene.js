@@ -51,11 +51,28 @@ export async function createScene(container) {
   }
   scene.add(rig.root);
 
+  // Начальный вид: камера Cam_Student из модели (если есть) или вид по умолчанию.
+  const view = { pos: new THREE.Vector3(0.26, 0.44, 0.9), target: new THREE.Vector3(0.16, 0.08, 0), fov: 40 };
   const camNode = rig.root.getObjectByName('Cam_Student');
   if (camNode && camNode.isCamera) {
     camNode.updateWorldMatrix(true, false);
-    camera.position.setFromMatrixPosition(camNode.matrixWorld);
+    view.pos.setFromMatrixPosition(camNode.matrixWorld);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camNode.getWorldQuaternion(new THREE.Quaternion()));
+    const dist = view.pos.distanceTo(new THREE.Vector3(0.07, 0.105, 0));
+    view.target.copy(view.pos).addScaledVector(fwd, dist);
+    if (camNode.fov) view.fov = camNode.fov;
+    // Камера студента смотрит в упор на пластины; для обзора отодвигаем её и берём в кадр LCR-метр.
+    view.target.set(0.19, 0.11, -0.01);
+    view.pos.set(0.24, 0.5, 0.95);
+    view.fov = 40;
   }
+  const resetView = () => {
+    camera.position.copy(view.pos);
+    controls.target.copy(view.target);
+    camera.fov = view.fov;
+    camera.updateProjectionMatrix();
+  };
+  resetView();
 
   // Плоскости дисплеев -> canvas-текстуры.
   const flipY = source !== 'glb';
@@ -78,6 +95,18 @@ export async function createScene(container) {
   const slabMats = slab ? collectMaterials(slab) : [];
   const plateMats = { upper: plateUpper ? collectMaterials(plateUpper) : [], lower: plateLower ? collectMaterials(plateLower) : [] };
   if (slab) slab.visible = false;
+  const knob = rig.root.getObjectByName('HeightGauge_Knob');
+  const knobBase = knob ? knob.rotation.x : 0;
+  const morphMesh = (name, target) => {
+    let found = null;
+    rig.root.getObjectByName(name)?.traverse((o) => {
+      if (!found && o.isMesh && o.morphTargetDictionary && target in o.morphTargetDictionary) found = o;
+    });
+    return found ? { mesh: found, i: found.morphTargetDictionary[target] } : null;
+  };
+  const cableLower = morphMesh('Cable_Lower', 'x0');
+  const cableUpper = morphMesh('Cable_Upper', 'd50');
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
   const state = { xMm: 150, dMm: 0, aMm: 150, bMm: 150, tMm: 0 };
 
@@ -90,8 +119,70 @@ export async function createScene(container) {
       slab.scale.set(sx, Math.max(state.tMm, 0.001), sz);
       slab.position.y = slabBase + (state.dMm - state.tMm) * MM;
     }
+    if (knob) knob.rotation.x = knobBase - state.dMm * 2 * Math.PI; // 1 оборот маховика = 1 мм
+    if (cableLower) cableLower.mesh.morphTargetInfluences[cableLower.i] = clamp01((state.bMm - state.xMm) / 150);
+    if (cableUpper) cableUpper.mesh.morphTargetInfluences[cableUpper.i] = clamp01(state.dMm / 50);
     if (rig.updateCables) rig.updateCables();
   }
+
+  // ---- Взаимодействие мышью: тянуть каретку, крутить маховик, нажимать кнопки LCR ----
+  const listeners = {};
+  const emit = (ev, ...args) => (listeners[ev] || []).forEach((fn) => fn(...args));
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const ancestorNames = (o) => { const n = []; for (; o; o = o.parent) n.push(o.name); return n; };
+  function pick(e) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(rig.root, true).find((h) => h.object.visible);
+    if (!hit) return null;
+    const names = ancestorNames(hit.object);
+    if (names.includes('X_Axis')) return { kind: 'x', point: hit.point };
+    if (names.includes('Z_Axis')) return { kind: 'd', point: hit.point };
+    const btn = names.find((n) => n.startsWith('LCR_Btn_'));
+    if (btn) return { kind: 'btn', name: btn };
+    return null;
+  }
+  let drag = null;
+  const dragPlane = new THREE.Plane();
+  const tmpV = new THREE.Vector3();
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    const p = pick(e);
+    if (!p) return;
+    if (p.kind === 'btn') { emit('button', p.name); return; }
+    controls.enabled = false;
+    renderer.domElement.setPointerCapture(e.pointerId);
+    if (p.kind === 'x') {
+      dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), p.point);
+      drag = { kind: 'x', lastX: p.point.x };
+    } else {
+      drag = { kind: 'd', lastY: e.clientY };
+    }
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!drag) {
+      const p = pick(e);
+      renderer.domElement.style.cursor = p ? (p.kind === 'x' ? 'ew-resize' : p.kind === 'd' ? 'ns-resize' : 'pointer') : '';
+      return;
+    }
+    if (drag.kind === 'x') {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(dragPlane, tmpV)) {
+        emit('drag', 'x', (tmpV.x - drag.lastX) / MM);
+        drag.lastX = tmpV.x;
+      }
+    } else {
+      const dy = drag.lastY - e.clientY;
+      drag.lastY = e.clientY;
+      emit('drag', 'd', dy * (e.shiftKey ? 0.002 : 0.02));
+    }
+  });
+  const endDrag = () => { drag = null; controls.enabled = true; };
+  renderer.domElement.addEventListener('pointerup', endDrag);
+  renderer.domElement.addEventListener('pointercancel', endDrag);
 
   function setPlateMaterial(which, preset) {
     for (const m of plateMats[which]) {
@@ -140,7 +231,8 @@ export async function createScene(container) {
     setPlateSize(aMm, bMm) { state.aMm = aMm; state.bMm = bMm; applyGeometry(); },
     setPlateMaterial,
     setDielectric,
-    resetView() { camera.position.set(0.26, 0.44, 0.9); controls.target.set(0.16, 0.08, 0); },
+    resetView,
+    on(ev, fn) { (listeners[ev] ||= []).push(fn); },
     renderer,
   };
 }
