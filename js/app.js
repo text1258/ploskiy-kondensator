@@ -288,12 +288,12 @@ function renderCheck() {
     const between = Math.abs(R.exp1.eps0 - R.exp2.eps0) / EPS0 * 100;
     compare = `<div class="wide compare"><h3>Сравнение двух способов</h3>
       <table><thead><tr><th>Способ</th><th>ε₀, 10⁻¹² Ф/м</th><th>Отклонение от табличного, %</th><th>δε₀, %</th></tr></thead><tbody>
-        <tr><td>Опыт 1 — C(1/d)</td><td>${c(R.exp1.eps0 * 1e12, 3)}</td><td>${c(R.exp1.dev * 100,, 3)}</td><td>${c(R.exp1.delta * 100, 2)}</td></tr>
-        <tr><td>Опыт 2 — C(x)</td><td>${c(R.exp2.eps0 * 1e12, 3)}</td><td>${c(R.exp2.dev * 100,, 3)}</td><td>${c(R.exp2.delta * 100, 2)}</td></tr>
+        <tr><td>Опыт 1 — C(1/d)</td><td>${c(R.exp1.eps0 * 1e12, 3)}</td><td>${c(R.exp1.dev * 100, 3)}</td><td>${c(R.exp1.delta * 100, 2)}</td></tr>
+        <tr><td>Опыт 2 — C(x)</td><td>${c(R.exp2.eps0 * 1e12, 3)}</td><td>${c(R.exp2.dev * 100, 3)}</td><td>${c(R.exp2.delta * 100, 2)}</td></tr>
       </tbody></table>
-      <p class="res">Ближе к табличному значению — <b>опыт ${closer}</b>: на ${c(Math.abs(d1 - d2),, 3)} % (${c(Math.min(d1, d2),, 3)} % против ${c(Math.max(d1, d2),, 3)} %).</p>
+      <p class="res">Ближе к табличному значению — <b>опыт ${closer}</b>: на ${c(Math.abs(d1 - d2), 3)} % (${c(Math.min(d1, d2), 3)} % против ${c(Math.max(d1, d2), 3)} %).</p>
       <p class="res">Меньше относительная погрешность — <b>опыт ${prec}</b>: ${c(Math.min(R.exp1.delta, R.exp2.delta) * 100, 2)} % против ${c(Math.max(R.exp1.delta, R.exp2.delta) * 100, 2)} %.</p>
-      <p class="res">Результаты двух способов различаются на ${c(between,, 3)} %.</p></div>`;
+      <p class="res">Результаты двух способов различаются на ${c(between, 3)} %.</p></div>`;
   }
   $('checkOut').innerHTML = [
     block('Опыт 1 (по Таблице 1)', R.exp1, 'пФ·м', 1e12, ''),
