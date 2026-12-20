@@ -85,3 +85,4 @@ td.empty { color: #4d5660; }
 .verdict.ok { background: rgba(76, 175, 106, 0.15); border: 1px solid #4caf6a; }
 .verdict.bad { background: rgba(224, 112, 112, 0.14); border: 1px solid var(--danger); }
 .check-out .wide { grid-column: 1 / -1; }
+.check-out td:first-child, .check-out th:first-child { width: 4.5em; white-space: nowrap; }
