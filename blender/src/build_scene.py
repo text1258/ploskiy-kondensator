@@ -667,6 +667,7 @@ FRONTF = T(-LCR_W / 2, -LCR_D, 0) @ FRONT        # координаты лица
 
 
 CABLE_DY = 4.0      # полуразнос выходов кабелей на колодке, мм
+CABLE_EXIT = Vector((-1, 0, 0))   # направление выхода кабеля из хвостовика (уточняется в build_lcr)
 
 
 def build_lcr(root):
@@ -732,33 +733,57 @@ def build_lcr(root):
         nm = "LCR_Btn_" + name
         make_obj(nm, bm_, F @ Vector((cx, cy, 1.6)), lcr)
         names.append(nm)
+    global CABLE_EXIT
+    CABLE_EXIT = (F @ Vector((ax0 - 9, 0, 6.5)) - F @ Vector((ax0, 0, 6.5))).normalized()
     start_u = F @ Vector((ax0 - 9, (ay0 + ay1) / 2 + CABLE_DY, 6.5))
     start_l = F @ Vector((ax0 - 9, (ay0 + ay1) / 2 - CABLE_DY, 6.5))
     return lcr, names, start_u, start_l
 
 
 # ======================================================================= кабели (с морф-таргетами)
-def resample(ctrl, n):
-    c = [Vector(p) for p in ctrl]
-    c = [c[0]] + c + [c[-1]]
-    dense = []
-    for i in range(1, len(c) - 2):
-        p0, p1, p2, p3 = c[i - 1], c[i], c[i + 1], c[i + 2]
-        for k in range(24):
-            t = k / 24
-            t2, t3 = t * t, t * t * t
-            dense.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
-    dense.append(c[-2])
-    L = [0.0]
-    for a, b in zip(dense, dense[1:]):
-        L.append(L[-1] + (b - a).length)
-    out, j = [], 0
-    for i in range(n):
-        s = L[-1] * i / (n - 1)
-        while j < len(L) - 2 and L[j + 1] < s:
-            j += 1
-        seg = max(L[j + 1] - L[j], 1e-9)
-        out.append(dense[j].lerp(dense[j + 1], (s - L[j]) / seg))
+def fillet_path(pts, radii, n_line=10, n_arc=18):
+    """Ломаная со скруглёнными углами: прямые участки + дуги окружности заданного радиуса.
+    Число точек на каждом участке фиксировано, поэтому у морф-состояний с одинаковым числом
+    вершин ломаной точки соответствуют друг другу по участкам (стояк — стояку, трасса — трассе)."""
+    P = [Vector(p) for p in pts]
+    arcs = []
+    for i in range(1, len(P) - 1):
+        a, b = P[i] - P[i - 1], P[i + 1] - P[i]
+        la, lb = a.length, b.length
+        a.normalize()
+        b.normalize()
+        th = math.acos(max(-1.0, min(1.0, a.dot(b))))
+        if th < 1e-4:
+            arcs.append([P[i]] * (n_arc + 1))
+            continue
+        # крайний участок отдаётся одному углу почти целиком (остаётся короткий прямой выход)
+        ka = 0.85 if i == 1 else 0.45
+        kb = 0.85 if i == len(P) - 2 else 0.45
+        t = min(radii[i - 1] * math.tan(th / 2), ka * la, kb * lb)
+        r = t / math.tan(th / 2)
+        S = P[i] - a * t
+        m = (b - a * a.dot(b)).normalized()
+        C = S + m * r
+        arcs.append([C - m * (r * math.cos(f)) + a * (r * math.sin(f))
+                     for f in (th * k / n_arc for k in range(n_arc + 1))])
+    out, prev = [], P[0]
+    for arc in arcs:
+        out += [prev.lerp(arc[0], k / n_line) for k in range(n_line)]
+        out += arc[:-1]
+        prev = arc[-1]
+    out += [prev.lerp(P[-1], k / n_line) for k in range(n_line)]
+    out.append(P[-1])
+    return out
+
+
+def ribbon(center, n0, off):
+    """Смещение осевой линии на off вдоль нормали, переносимой параллельно (без кручения).
+    Даёт пару кабелей, идущих рядом с постоянным расстоянием между осями."""
+    out, nrm = [], n0.copy()
+    for i, p in enumerate(center):
+        t = (center[min(i + 1, len(center) - 1)] - center[max(i - 1, 0)]).normalized()
+        nrm = (nrm - t * nrm.dot(t)).normalized()
+        out.append(p + nrm * off)
     return out
 
 
@@ -792,9 +817,12 @@ def tube_faces(n, sides):
     return faces
 
 
-def build_cable(name, mat_name, start, ctrl_states, key_name, root, r=2.3, n=140, sides=10):
+def build_cable(name, mat_name, start, paths, key_name, root, r=2.3, sides=10):
+    """paths: точки оси кабеля для базового состояния и для морфа (одинаковое число точек)."""
     origin = Vector(start)
-    states = [tube(resample([start] + c, n), r, sides) for c in ctrl_states]
+    n = len(paths[0])
+    assert all(len(p) == n for p in paths)
+    states = [tube(p, r, sides) for p in paths]
     me = bpy.data.meshes.new(name)
     me.from_pydata([(v - origin) * MM for v in states[0]], [], tube_faces(n, sides))
     me.materials.append(MATS[mat_name])
@@ -810,26 +838,50 @@ def build_cable(name, mat_name, start, ctrl_states, key_name, root, r=2.3, n=140
 
 
 def build_cables(root, start_u, start_l, upper_end, lower_end):
-    # нулевое положение (x = 150, d = 0) и крайние состояния; точки — от прибора к зажиму
-    def rev(lst):
-        return list(reversed(lst))
-    # Трассы в плане не пересекаются: кабель верхней пластины идёт ближе к основанию (Y ~ -215),
-    # кабель нижней — всё время впереди него (Y ~ -270). У прибора верхний кабель подходит слева-сзади,
-    # нижний — спереди, в соответствии с расположением выходов на колодке.
-    ue = Vector(upper_end)
-    up_tail = [(364, -98, 24), (348, -118, 6), (326, -150, 2.3), (290, -186, 2.3), (220, -210, 2.3)]
-    up0 = up_tail + [(172, -214, 2.3), (155, -205, 22), (146, -188, 62), (ue.x, ue.y - 9, ue.z - 4), tuple(ue)]
-    ud = Vector((0, 0, 50))
-    up50 = up_tail + [(176, -218, 2.3), (158, -210, 40), (148, -192, 108), (ue.x, ue.y - 9, ue.z + 46), tuple(ue + ud)]
-    le = Vector(lower_end)
-    lo_tail = [(372, -104, 12), (362, -128, 2.3), (346, -200, 2.3), (305, -252, 2.3)]
-    lo0 = lo_tail + [(200, -270, 2.3), (60, -266, 2.3), (30, -244, 6), (21, -214, 34), (17, -186, 72),
-                     (le.x, le.y - 9, le.z - 4), tuple(le)]
-    dx = Vector((-150, 0, 0))
-    lo150 = lo_tail + [(150, -278, 2.3), (-50, -276, 2.3), (-108, -258, 3), (-124, -230, 18), (-131, -200, 55),
-                       (le.x - 150, le.y - 9, le.z - 4), tuple(le + dx)]
-    cu = build_cable("Cable_Upper", "MAT_Cable_Red", start_u, [up0, up50], "d50", root)
-    cl = build_cable("Cable_Lower", "MAT_Cable_Black", start_l, [lo0, lo150], "x0", root)
+    # От колодки до стола и дальше по столу кабели идут парой («лентой») с постоянным
+    # расстоянием между осями 8 мм: прямой выход из хвостовиков, концентрические изгибы вниз,
+    # на стол и вдоль дорожки Y = BUNDLE_Y. Красный (верхний выход) — внутренний, т. е. сзади.
+    # У X = 200 пара расходится: красный поднимается к зажиму верхней пластины (X = 140),
+    # чёрный продолжает влево к зажиму нижней. Изгибы — дуги окружности (радиусы в мм).
+    su, sl = Vector(start_u), Vector(start_l)
+    ex = CABLE_EXIT
+    ue, le = Vector(upper_end), Vector(lower_end)
+    ZT, BUNDLE_Y, X_SPLIT = 2.3, -230.0, 200.0
+    c0 = (su + sl) / 2
+    n0 = (su - sl).normalized()           # от чёрного выхода к красному
+    off = (su - sl).length / 2            # 4 мм
+    # нормаль после изгиба вниз горизонтальна; дорожка с колодки идёт перпендикулярно ей
+    A1 = c0 + ex * 20
+    Z = Vector((0, 0, 1))
+    q = ex.rotation_difference(-Z)
+    n1 = q @ n0
+    H = Z.cross(n1).normalized()
+    if H.y > 0:
+        H = -H
+    A2 = Vector((A1.x, A1.y, ZT))
+    L = (BUNDLE_Y - A2.y) / H.y
+    A3 = A2 + H * L
+    A4 = Vector((X_SPLIT, BUNDLE_Y, ZT))
+    center = fillet_path([c0, A1, A2, A3, A4], [12, 18, 45], n_line=8, n_arc=16)
+    red_b = ribbon(center, n0, off)[:-1]
+    blk_b = ribbon(center, n0, -off)[:-1]
+    yr, yb = red_b[-1].y, blk_b[-1].y      # дорожки после разделения
+
+    def tail(p0, x, y, e):
+        # дорожка -> подъём наклонной прямой -> одна плавная дуга -> короткий прямой вход в хвостовик зажима
+        pts = [p0, (x, y, ZT), (x, -203, e.z - 2), tuple(e)]
+        return fillet_path(pts, [30, 36], n_line=8, n_arc=20)
+
+    def upper(dz):
+        e = ue + Vector((0, 0, dz))
+        return red_b + tail(red_b[-1] + Vector((-1e-3, 0, 0)), e.x, yr, e)
+
+    def lower(dx):
+        e = le + Vector((dx, 0, 0))
+        return blk_b + tail(blk_b[-1] + Vector((-1e-3, 0, 0)), e.x, yb, e)
+
+    cu = build_cable("Cable_Upper", "MAT_Cable_Red", start_u, [upper(0), upper(50)], "d50", root)
+    cl = build_cable("Cable_Lower", "MAT_Cable_Black", start_l, [lower(0), lower(-150)], "x0", root)
     cu["morph"] = "d50: weight = d / 50"
     cl["morph"] = "x0: weight = (150 - x) / 150"
     return cu, cl
@@ -1025,6 +1077,9 @@ def do_renders(mode, quick):
             (D + "/x0_d50", cam("RC_x0", (500, -700, 500), (0, 0, 120), 40), 0, 50, "x120_d5"),
             (D + "/top_x0_d50", cam("RC_top2", (110, -60, 1800), (110, -59.5, 0), ortho=0.80), 0, 50, "x120_d5"),
             (D + "/cables_lcr", cam("RC_cab", (250, -420, 200), (360, -120, 20), 36), 120, 5, "x120_d5"),
+            (D + "/cables_lcr_side", cam("RC_cab2", (230, -260, 110), (370, -100, 25), 34), 120, 5, "x120_d5"),
+            (D + "/clip_upper", cam("RC_clipu", (20, -380, 240), (130, -185, 80), 36), 120, 5, "x120_d5"),
+            (D + "/clip_lower", cam("RC_clipl", (130, -380, 240), (0, -185, 75), 36), 120, 5, "x120_d5"),
         ]
     for name, c, x, d, tag in jobs:
         set_state(x, d)

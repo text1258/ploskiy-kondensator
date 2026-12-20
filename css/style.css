@@ -86,3 +86,12 @@ td.empty { color: #4d5660; }
 .verdict.bad { background: rgba(224, 112, 112, 0.14); border: 1px solid var(--danger); }
 .check-out .wide { grid-column: 1 / -1; }
 .check-out td:first-child, .check-out th:first-child { width: 4.5em; white-space: nowrap; }
+
+.alpha { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; color: var(--mute); }
+.alpha select { width: auto; }
+.compare table { margin-top: 4px; }
+.compare td:first-child { text-align: left; width: auto; white-space: nowrap; color: var(--ink); }
+.plot { width: 100%; height: auto; display: block; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; }
+.plot text { font: 12px Inter, Arial, sans-serif; fill: var(--mute); }
+.compare th, .compare td { text-align: center; }
+.compare td:first-child, .compare th:first-child { text-align: left; }

@@ -78,20 +78,23 @@ export function makeLcrUnit(rng = Math.random) {
   return { gain: Math.max(-1, Math.min(1, gaussian(rng) / 3)) }; // доля от предела, ±1 = ±δпред
 }
 
-/** Показание LCR-метра в пФ (строка для дисплея и число). */
-export function lcrReading(Ctrue, { freq = 10000, realistic = true, unit }, rng = Math.random) {
-  if (!isFinite(Ctrue)) return { text: 'Short', value: NaN };
+/** Показание LCR-метра в пФ (строка для дисплея и число).
+ *  z — заранее выбранное нормальное число шума: с ним показание можно пересчитать
+ *  при других параметрах установки, сохранив тот же «случайный» разброс. */
+export function lcrReading(Ctrue, { freq = 10000, realistic = true, unit, z }, rng = Math.random) {
+  if (z === undefined) z = gaussian(rng);
+  if (!isFinite(Ctrue)) return { text: 'Short', value: NaN, z };
   const f = LCR_FREQS[freq] || LCR_FREQS[10000];
   let pF = Ctrue * 1e12;
   if (realistic) {
     const deltaPred = 0.02 * f.gainMul;               // относительный предел погрешности
     pF *= 1 + (unit ? unit.gain : 0) * deltaPred;      // систематика экземпляра
-    pF += gaussian(rng) * (0.012 + 0.00015 * pF) * f.noiseMul; // шум показаний
+    pF += z * (0.012 + 0.00015 * pF) * f.noiseMul;     // шум показаний
   }
   const res = pF < 199.995 ? 0.01 : pF < 1999.95 ? 0.1 : 1; // 4,5 разряда
   const v = Math.round(pF / res) * res;
   const digits = res === 0.01 ? 2 : res === 0.1 ? 1 : 0;
-  return { text: v.toFixed(digits), value: v };
+  return { text: v.toFixed(digits), value: v, z };
 }
 
 // --- Цифровые штангенинструменты: дискретность 0,01 мм, ноль сбивается при включении ---

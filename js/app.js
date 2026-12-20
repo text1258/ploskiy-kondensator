@@ -3,7 +3,8 @@ import {
   PLATE_MATERIALS, MEDIA, DIELECTRICS, LCR_FREQS, EPS0,
   capacitance, lcrReading, gaugeReading, makeLcrUnit,
 } from './physics.js';
-import { loadJournal, saveJournal, emptyJournal, rows, checkExp1, checkExp2, toCsv, roundPair, INSTR } from './records.js';
+import { loadJournal, saveJournal, emptyJournal, rows, checkExp1, checkExp2, toCsv, roundPair, INSTR, ALPHAS } from './records.js';
+import { renderPlots } from './plots.js';
 
 const $ = (id) => document.getElementById(id);
 const D_MAX = 50;
@@ -13,13 +14,15 @@ const st = {
   a: 150, b: 150,
   matU: 'd16t', matL: 'd16t',
   medium: 'air', slab: 'none', t: 1, epsCustom: 4,
-  C0: 8, gapErr: 0, edge: true, real: true,
+  C0: 8, gapErr: 0, edge: false, real: true,
+  alpha: 0.68,
   freq: 100000,
   hg: { on: false, zero: 0 },
   cal: { on: false, zero: 0 },
   lcr: { on: false, unit: makeLcrUnit(), last: { text: '', value: NaN } },
 };
 let journal = loadJournal();
+if (journal.lcrUnit) st.lcr.unit = journal.lcrUnit; else journal.lcrUnit = st.lcr.unit; // экземпляр прибора хранится с журналом
 let sim;
 
 // ---------- Инициализация списков ----------
@@ -36,11 +39,12 @@ fillSelect($('pSlab'), [['none', 'нет'], ...Object.entries(DIELECTRICS).map((
 const dMin = () => (st.slab !== 'none' ? st.t : 0);
 const slabEps = () => (st.slab === 'custom' ? st.epsCustom : st.slab !== 'none' ? DIELECTRICS[st.slab].eps : 1);
 
-function trueC() {
+const trueC = () => trueCAt(st.d, st.x);
+function trueCAt(dMm, xMm) {
   return capacitance({
     a: st.a * 1e-3,
-    x: Math.min(st.x, st.b) * 1e-3,
-    d: (st.d + st.gapErr) * 1e-3,
+    x: Math.min(xMm, st.b) * 1e-3,
+    d: (Math.max(dMm, dMin()) + st.gapErr) * 1e-3,
     t: st.slab !== 'none' ? st.t * 1e-3 : 0,
     epsSlab: slabEps(),
     epsMedium: MEDIA[st.medium].eps,
@@ -156,7 +160,21 @@ function applyParams() {
   setD(st.d);
   sampleLcr();
   renderInstruments();
-  renderCheck();
+  recalcJournal();
+}
+
+// Пересчёт уже записанных точек под текущие параметры: положения пластин и «случайный» шум каждой точки сохранены,
+// меняется только физика (размеры, среда, вкладыш, C0, краевой эффект, экземпляр прибора).
+function recalcJournal() {
+  for (const exp of [journal.exp1, journal.exp2]) {
+    for (const rec of [...exp.fwd, ...exp.bwd]) {
+      if (rec.d == null || rec.x == null) continue; // записи старой версии без сохранённого положения
+      const r = lcrReading(trueCAt(rec.d, rec.x), { freq: rec.freq, realistic: st.real, unit: st.lcr.unit, z: rec.z });
+      rec.C = r.value;
+    }
+  }
+  saveJournal(journal);
+  renderJournal();
 }
 function clampNum(el, lo, hi, def) {
   let v = parseFloat(el.value);
@@ -169,8 +187,9 @@ function clampNum(el, lo, hi, def) {
   .forEach((id) => $(id).addEventListener('change', applyParams));
 $('pNewUnit').addEventListener('click', () => {
   st.lcr.unit = makeLcrUnit();
-  msg('Подключён другой экземпляр LCR-метра — его систематическая погрешность другая.');
-  sampleLcr(); renderInstruments();
+  journal.lcrUnit = st.lcr.unit;
+  msg('Подключён другой экземпляр LCR-метра — его систематическая погрешность другая. Записанные точки пересчитаны.');
+  sampleLcr(); renderInstruments(); recalcJournal();
 });
 
 // ---------- Журнал ----------
@@ -191,7 +210,7 @@ function record() {
     pos = c.value;
     if (exp.d == null && h) exp.d = h.value;
   }
-  exp[dir].push({ pos, C: st.lcr.last.value });
+  exp[dir].push({ pos, C: st.lcr.last.value, d: st.d, x: st.x, z: st.lcr.last.z, freq: st.freq });
   saveJournal(journal);
   renderJournal();
   msg(`Записано в ${expKey === 'exp1' ? 'Таблицу 1' : 'Таблицу 2'}, ${dir === 'fwd' ? 'прямой' : 'обратный'} ход: ${pos.toFixed(2)} мм, ${st.lcr.last.text} пФ.`);
@@ -203,7 +222,7 @@ $('btnUndo').addEventListener('click', () => {
 });
 $('btnClear').addEventListener('click', () => {
   if (!confirm('Очистить обе таблицы?')) return;
-  journal = emptyJournal(); saveJournal(journal); renderJournal(); msg('Журнал очищен.');
+  journal = emptyJournal(); journal.lcrUnit = st.lcr.unit; saveJournal(journal); renderJournal(); msg('Журнал очищен.');
 });
 $('btnCsv').addEventListener('click', () => {
   const blob = new Blob([toCsv(journal, results())], { type: 'text/csv;charset=utf-8' });
@@ -229,34 +248,66 @@ function renderJournal() {
 
 const dCpred = () => 0.02 * LCR_FREQS[st.freq].gainMul; // паспортный относительный предел LCR-метра на текущей частоте
 function results() {
-  return { exp1: checkExp1(journal.exp1, st.a, st.b, dCpred()), exp2: checkExp2(journal.exp2, st.a, dCpred()) };
+  return {
+    exp1: checkExp1(journal.exp1, st.a, st.b, dCpred(), st.alpha),
+    exp2: checkExp2(journal.exp2, st.a, dCpred(), st.alpha),
+  };
+}
+
+const fa = (a) => String(a).replace('.', ',');
+function alphaSelect() {
+  return `<label class="alpha">Доверительная вероятность α
+    <select class="alphaSel">${ALPHAS.map((a) => `<option value="${a}"${a === st.alpha ? ' selected' : ''}>${fa(a)}</option>`).join('')}</select></label>`;
 }
 
 function renderCheck() {
   const c = (v, d = 4) => v.toFixed(d).replace('.', ',');
   const R = results();
+  const A = fa(st.alpha);
   const tbl = `${c(EPS0 * 1e12, 4)}·10⁻¹² Ф/м`;
   const block = (title, r, unit, scale, extra) => {
     if (!r) return `<div><h3>${title}</h3><p class="note">Нужно минимум 4 строки с прямым и обратным ходом${extra}.</p></div>`;
     const list = r.ks.map((p) => `<tr><td>${p.i}–${p.j}</td><td>${c(p.k * scale)}</td></tr>`).join('');
     const rp = roundPair(r.eps0 * 1e12, r.dEps * 1e12);
     const verdict = r.inside
-      ? `<p class="verdict ok">✓ Табличное значение ${tbl} попадает в доверительный интервал (α = 0,68).</p>`
-      : `<p class="verdict bad">✗ Табличное значение ${tbl} не попадает в доверительный интервал (α = 0,68): расхождение ${c(r.nDelta, 1)} Δε₀.${st.edge ? ' Метод не учитывает краевой эффект — он даёт систематическое завышение; сравните, выключив краевой эффект в параметрах.' : ''}</p>`;
+      ? `<p class="verdict ok">✓ Табличное значение ${tbl} попадает в доверительный интервал (α = ${A}).</p>`
+      : `<p class="verdict bad">✗ Табличное значение ${tbl} не попадает в доверительный интервал (α = ${A}): расхождение ${c(r.nDelta, 1)} Δε₀.${st.edge ? ' Метод не учитывает краевой эффект — он даёт систематическое завышение; сравните, выключив краевой эффект в параметрах.' : ''}</p>`;
     return `<div><h3>${title}</h3>
       <table><thead><tr><th>i – j</th><th>k, ${unit}</th></tr></thead><tbody>${list}</tbody></table>
-      <p class="res">k̄ = ${c(r.kMean * scale)} ${unit}; σ = ${c(r.sigma * scale)}; t(0,68; ${r.ks.length}) = ${String(r.t).replace('.', ',')}</p>
+      ${alphaSelect()}
+      <p class="res">k̄ = ${c(r.kMean * scale)} ${unit}; σ = ${c(r.sigma * scale)}; t(${A}; ${r.ks.length}) = ${fa(r.t)}</p>
       <p class="res">Δk<sub>сл</sub> = ${c(r.dkRand * scale)}; Δk<sub>приб</sub> = ${c(r.dkInstr * scale)}; Δk = ${c(r.dk * scale)} ${unit}</p>
-      <p class="res big">ε₀ = <b>(${rp.v} ± ${rp.e})·10⁻¹² Ф/м</b>, α = 0,68; δε₀ = ${c(r.delta * 100, 1)} %</p>
+      <p class="res big">ε₀ = <b>(${rp.v} ± ${rp.e})·10⁻¹² Ф/м</b>, α = ${A}; δε₀ = ${c(r.delta * 100, 1)} %</p>
       ${verdict}</div>`;
   };
+  let compare = '';
+  if (R.exp1 && R.exp2) {
+    const d1 = Math.abs(R.exp1.dev) * 100, d2 = Math.abs(R.exp2.dev) * 100;
+    const closer = d1 <= d2 ? 1 : 2;
+    const prec = R.exp1.delta <= R.exp2.delta ? 1 : 2;
+    const between = Math.abs(R.exp1.eps0 - R.exp2.eps0) / EPS0 * 100;
+    compare = `<div class="wide compare"><h3>Сравнение двух способов</h3>
+      <table><thead><tr><th>Способ</th><th>ε₀, 10⁻¹² Ф/м</th><th>Отклонение от табличного, %</th><th>δε₀, %</th></tr></thead><tbody>
+        <tr><td>Опыт 1 — C(1/d)</td><td>${c(R.exp1.eps0 * 1e12, 3)}</td><td>${c(R.exp1.dev * 100,, 3)}</td><td>${c(R.exp1.delta * 100, 2)}</td></tr>
+        <tr><td>Опыт 2 — C(x)</td><td>${c(R.exp2.eps0 * 1e12, 3)}</td><td>${c(R.exp2.dev * 100,, 3)}</td><td>${c(R.exp2.delta * 100, 2)}</td></tr>
+      </tbody></table>
+      <p class="res">Ближе к табличному значению — <b>опыт ${closer}</b>: на ${c(Math.abs(d1 - d2),, 3)} % (${c(Math.min(d1, d2),, 3)} % против ${c(Math.max(d1, d2),, 3)} %).</p>
+      <p class="res">Меньше относительная погрешность — <b>опыт ${prec}</b>: ${c(Math.min(R.exp1.delta, R.exp2.delta) * 100, 2)} % против ${c(Math.max(R.exp1.delta, R.exp2.delta) * 100, 2)} %.</p>
+      <p class="res">Результаты двух способов различаются на ${c(between,, 3)} %.</p></div>`;
+  }
   $('checkOut').innerHTML = [
     block('Опыт 1 (по Таблице 1)', R.exp1, 'пФ·м', 1e12, ''),
     block('Опыт 2 (по Таблице 2)', R.exp2, 'пФ/мм', 1e9, ' и записанный зазор d'),
-    `<p class="note wide">Погрешность — по пункту 10: Δk = √(Δk<sub>сл</sub>² + Δk<sub>приб</sub>²), Δk<sub>приб</sub> = k̄·δC<sub>пред</sub>/3
-      (δC<sub>пред</sub> = ${c(dCpred() * 100, 1)} % на текущей частоте LCR-метра), Δa = Δb = ${c(INSTR.dSidePred / 3, 3)} мм,
-      Δd = ${c(INSTR.dGaugePred / 3, 2)} мм. Табличное значение: CODATA 2022.</p>`,
+    compare,
+    `<p class="note wide">Погрешность — по пункту 10: Δk = √(Δk<sub>сл</sub>² + Δk<sub>приб</sub>²), Δk<sub>сл</sub> = t(α, n)·σ, Δk<sub>приб</sub> = ε(α)·k̄·δC<sub>пред</sub>/3
+      (δC<sub>пред</sub> = ${c(dCpred() * 100, 1)} % на текущей частоте LCR-метра), Δa = Δb = ε(α)·${c(INSTR.dSidePred / 3, 3)} мм,
+      Δd = ε(α)·${c(INSTR.dGaugePred / 3, 2)} мм; t(α, n) и ε(α) — методичка, Приложение 1, табл. 2 и 1. Табличное значение: CODATA 2022.</p>`,
   ].join('');
+  $('checkOut').querySelectorAll('.alphaSel').forEach((sel) => sel.addEventListener('change', (e) => {
+    st.alpha = parseFloat(e.target.value);
+    renderCheck();
+  }));
+  renderPlots($('plotsOut'), journal, R);
 }
 
 // ---------- Запуск ----------
