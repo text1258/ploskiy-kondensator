@@ -79,3 +79,9 @@ td.empty { color: #4d5660; }
 .res { margin: 6px 0; }
 .res b { color: var(--acc); }
 .foot { color: var(--mute); font-size: 12px; padding: 4px 20px 24px; }
+
+.res.big { font-size: 15px; }
+.verdict { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; font-size: 13.5px; }
+.verdict.ok { background: rgba(76, 175, 106, 0.15); border: 1px solid #4caf6a; }
+.verdict.bad { background: rgba(224, 112, 112, 0.14); border: 1px solid var(--danger); }
+.check-out .wide { grid-column: 1 / -1; }

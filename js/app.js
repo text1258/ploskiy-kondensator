@@ -3,7 +3,7 @@ import {
   PLATE_MATERIALS, MEDIA, DIELECTRICS, LCR_FREQS, EPS0,
   capacitance, lcrReading, gaugeReading, makeLcrUnit,
 } from './physics.js';
-import { loadJournal, saveJournal, emptyJournal, rows, checkExp1, checkExp2, toCsv } from './records.js';
+import { loadJournal, saveJournal, emptyJournal, rows, checkExp1, checkExp2, toCsv, roundPair, INSTR } from './records.js';
 
 const $ = (id) => document.getElementById(id);
 const D_MAX = 50;
@@ -125,7 +125,7 @@ $('calPower').addEventListener('click', (e) => togglePower('cal', e.currentTarge
 $('lcrPower').addEventListener('click', (e) => togglePower('lcr', e.currentTarget));
 $('hgZero').addEventListener('click', () => { if (st.hg.on) { st.hg.zero = st.d; renderInstruments(); } });
 $('calZero').addEventListener('click', () => { if (st.cal.on) { st.cal.zero = st.x; renderInstruments(); } });
-$('lcrFreq').addEventListener('change', (e) => { st.freq = +e.target.value; sampleLcr(); renderInstruments(); });
+$('lcrFreq').addEventListener('change', (e) => { st.freq = +e.target.value; sampleLcr(); renderInstruments(); renderCheck(); });
 
 // LCR-метр в режиме Slow обновляет показания ~2 раза в секунду.
 setInterval(() => { if (st.lcr.on) { sampleLcr(); renderInstruments(); } }, 480);
@@ -156,6 +156,7 @@ function applyParams() {
   setD(st.d);
   sampleLcr();
   renderInstruments();
+  renderCheck();
 }
 function clampNum(el, lo, hi, def) {
   let v = parseFloat(el.value);
@@ -205,7 +206,7 @@ $('btnClear').addEventListener('click', () => {
   journal = emptyJournal(); saveJournal(journal); renderJournal(); msg('Журнал очищен.');
 });
 $('btnCsv').addEventListener('click', () => {
-  const blob = new Blob([toCsv(journal)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([toCsv(journal, results())], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'ploskiy_kondensator_izmereniya.csv';
@@ -226,20 +227,36 @@ function renderJournal() {
   renderCheck();
 }
 
+const dCpred = () => 0.02 * LCR_FREQS[st.freq].gainMul; // паспортный относительный предел LCR-метра на текущей частоте
+function results() {
+  return { exp1: checkExp1(journal.exp1, st.a, st.b, dCpred()), exp2: checkExp2(journal.exp2, st.a, dCpred()) };
+}
+
 function renderCheck() {
-  const out = [];
-  const fmtE = (v) => (v * 1e12).toFixed(3).replace('.', ',') + '·10⁻¹² Ф/м';
-  const block = (title, r, unit, scale) => {
-    if (!r) return `<div><h3>${title}</h3><p class="note">Нужно минимум 4 строки с прямым и обратным ходом.</p></div>`;
-    const list = r.ks.map((p) => `<tr><td>${p.i}–${p.j}</td><td>${(p.k * scale).toFixed(4).replace('.', ',')}</td></tr>`).join('');
+  const c = (v, d = 4) => v.toFixed(d).replace('.', ',');
+  const R = results();
+  const tbl = `${c(EPS0 * 1e12, 4)}·10⁻¹² Ф/м`;
+  const block = (title, r, unit, scale, extra) => {
+    if (!r) return `<div><h3>${title}</h3><p class="note">Нужно минимум 4 строки с прямым и обратным ходом${extra}.</p></div>`;
+    const list = r.ks.map((p) => `<tr><td>${p.i}–${p.j}</td><td>${c(p.k * scale)}</td></tr>`).join('');
+    const rp = roundPair(r.eps0 * 1e12, r.dEps * 1e12);
+    const verdict = r.inside
+      ? `<p class="verdict ok">✓ Табличное значение ${tbl} попадает в доверительный интервал (α = 0,68).</p>`
+      : `<p class="verdict bad">✗ Табличное значение ${tbl} не попадает в доверительный интервал (α = 0,68): расхождение ${c(r.nDelta, 1)} Δε₀.${st.edge ? ' Метод не учитывает краевой эффект — он даёт систематическое завышение; сравните, выключив краевой эффект в параметрах.' : ''}</p>`;
     return `<div><h3>${title}</h3>
       <table><thead><tr><th>i – j</th><th>k, ${unit}</th></tr></thead><tbody>${list}</tbody></table>
-      <p class="res">k̄ = ${(r.kMean * scale).toFixed(4).replace('.', ',')} ${unit}; σ = ${(r.sigma * scale).toFixed(4).replace('.', ',')}; t(0,68; ${r.ks.length}) = ${String(r.t).replace(".", ",")}</p>
-      <p class="res">ε₀ = <b>${fmtE(r.eps0)}</b> (табл. ${fmtE(EPS0)}, отклонение ${(r.dev * 100).toFixed(1).replace('.', ',')} %)</p></div>`;
+      <p class="res">k̄ = ${c(r.kMean * scale)} ${unit}; σ = ${c(r.sigma * scale)}; t(0,68; ${r.ks.length}) = ${String(r.t).replace('.', ',')}</p>
+      <p class="res">Δk<sub>сл</sub> = ${c(r.dkRand * scale)}; Δk<sub>приб</sub> = ${c(r.dkInstr * scale)}; Δk = ${c(r.dk * scale)} ${unit}</p>
+      <p class="res big">ε₀ = <b>(${rp.v} ± ${rp.e})·10⁻¹² Ф/м</b>, α = 0,68; δε₀ = ${c(r.delta * 100, 1)} %</p>
+      ${verdict}</div>`;
   };
-  out.push(block('Опыт 1 (по Таблице 1)', checkExp1(journal.exp1, st.a, st.b), 'пФ·м', 1e12));
-  out.push(block('Опыт 2 (по Таблице 2)', checkExp2(journal.exp2, st.a), 'пФ/мм', 1e9));
-  $('checkOut').innerHTML = out.join('');
+  $('checkOut').innerHTML = [
+    block('Опыт 1 (по Таблице 1)', R.exp1, 'пФ·м', 1e12, ''),
+    block('Опыт 2 (по Таблице 2)', R.exp2, 'пФ/мм', 1e9, ' и записанный зазор d'),
+    `<p class="note wide">Погрешность — по пункту 10: Δk = √(Δk<sub>сл</sub>² + Δk<sub>приб</sub>²), Δk<sub>приб</sub> = k̄·δC<sub>пред</sub>/3
+      (δC<sub>пред</sub> = ${c(dCpred() * 100, 1)} % на текущей частоте LCR-метра), Δa = Δb = ${c(INSTR.dSidePred / 3, 3)} мм,
+      Δd = ${c(INSTR.dGaugePred / 3, 2)} мм. Табличное значение: CODATA 2022.</p>`,
+  ].join('');
 }
 
 // ---------- Запуск ----------
