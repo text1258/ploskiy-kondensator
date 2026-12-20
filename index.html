@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Плоский конденсатор: определение электрической постоянной — виртуальная лабораторная</title>
+<meta name="description" content="Онлайн-симуляция лабораторной работы «Плоский конденсатор. Определение электрической постоянной».">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Плоский конденсатор</h1>
+    <p class="sub">Определение электрической постоянной ε₀ — виртуальная установка</p>
+  </div>
+  <div class="top-actions">
+    <span id="modelBadge" class="badge">модель: загрузка…</span>
+    <button id="btnView" class="ghost" title="Вернуть камеру">Сбросить вид</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage">
+    <div id="viewport" class="viewport" aria-label="3D-модель установки"></div>
+    <div class="readouts" aria-live="polite">
+      <div class="ro"><span class="ro-label">Штангенрейсмас, d</span><span id="roHeight" class="ro-val off">—</span><span class="ro-unit">мм</span></div>
+      <div class="ro"><span class="ro-label">Штангенциркуль, x</span><span id="roCaliper" class="ro-val off">—</span><span class="ro-unit">мм</span></div>
+      <div class="ro"><span class="ro-label">LCR-метр, Cp</span><span id="roLcr" class="ro-val off">—</span><span class="ro-unit">пФ</span></div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <details open class="card">
+      <summary>Управление установкой</summary>
+
+      <div class="ctl">
+        <div class="ctl-head"><b>Верхняя пластина</b> — вверх/вниз <span class="hint">↑ ↓, Shift — точно</span></div>
+        <input id="dSlider" type="range" min="0" max="20" step="0.01" value="0" aria-label="Положение верхней пластины">
+        <div class="steps" data-target="d">
+          <button data-step="-1">−1</button><button data-step="-0.1">−0,1</button><button data-step="-0.01">−0,01</button>
+          <button data-step="0.01">+0,01</button><button data-step="0.1">+0,1</button><button data-step="1">+1</button>
+        </div>
+      </div>
+
+      <div class="ctl">
+        <div class="ctl-head"><b>Нижняя пластина</b> — влево/вправо <span class="hint">← →, Shift — точно</span></div>
+        <input id="xSlider" type="range" min="0" max="150" step="0.1" value="150" aria-label="Положение нижней пластины">
+        <div class="steps" data-target="x">
+          <button data-step="-10">−10</button><button data-step="-1">−1</button><button data-step="-0.1">−0,1</button>
+          <button data-step="0.1">+0,1</button><button data-step="1">+1</button><button data-step="10">+10</button>
+        </div>
+      </div>
+
+      <div class="instruments">
+        <div class="inst">
+          <span>Штангенрейсмас</span>
+          <button id="hgPower" class="pwr">Вкл</button>
+          <button id="hgZero">ZERO</button>
+        </div>
+        <div class="inst">
+          <span>Штангенциркуль</span>
+          <button id="calPower" class="pwr">Вкл</button>
+          <button id="calZero">ZERO</button>
+        </div>
+        <div class="inst">
+          <span>LCR-метр</span>
+          <button id="lcrPower" class="pwr">Вкл</button>
+          <select id="lcrFreq" aria-label="Частота">
+            <option value="100">100 Гц</option><option value="120">120 Гц</option>
+            <option value="1000">1 кГц</option><option value="10000">10 кГц</option><option value="100000" selected>100 кГц</option>
+          </select>
+        </div>
+      </div>
+      <p class="note">Как в реальной работе: после включения штангенинструменты показывают случайный ноль — обнулите их (пластины касаются → ZERO рейсмаса; каретка у левого упора → ZERO циркуля). Частоту LCR-метра выставьте сами.</p>
+    </details>
+
+    <details class="card">
+      <summary>Параметры эксперимента</summary>
+      <div class="grid2">
+        <label>Сторона a, мм<input id="pA" type="number" min="50" max="200" step="1" value="150"></label>
+        <label>Сторона b, мм<input id="pB" type="number" min="50" max="200" step="1" value="150"></label>
+        <label>Верхняя пластина<select id="pMatU"></select></label>
+        <label>Нижняя пластина<select id="pMatL"></select></label>
+        <label>Среда<select id="pMedium"></select></label>
+        <label>Вкладыш между пластинами<select id="pSlab"></select></label>
+        <label>Толщина вкладыша t, мм<input id="pT" type="number" min="0.1" max="20" step="0.1" value="1"></label>
+        <label>εr своего материала<input id="pEpsCustom" type="number" min="1" max="100" step="0.1" value="4"></label>
+        <label>Паразитная ёмкость C₀, пФ<input id="pC0" type="number" min="0" max="50" step="0.5" value="8"></label>
+        <label>Неплоскостность (добавка к зазору), мм<input id="pGapErr" type="number" min="0" max="0.5" step="0.005" value="0"></label>
+      </div>
+      <label class="check"><input id="pEdge" type="checkbox" checked> Учитывать краевой эффект (формула Палмера)</label>
+      <label class="check"><input id="pReal" type="checkbox" checked> Погрешности LCR-метра как у реального прибора</label>
+      <button id="pNewUnit" class="ghost">Другой экземпляр LCR-метра</button>
+      <p class="note">Вкладыш прикреплён к нижней стороне верхней пластины; зазор не может стать меньше его толщины.</p>
+    </details>
+
+    <details open class="card">
+      <summary>Запись измерений</summary>
+      <div class="rec-row">
+        <label>Опыт<select id="recExp"><option value="exp1">1 — C от зазора</option><option value="exp2">2 — C от перекрытия</option></select></label>
+        <label>Ход<select id="recDir"><option value="fwd">прямой (′)</option><option value="bwd">обратный (″)</option></select></label>
+      </div>
+      <button id="btnRecord" class="primary">Записать показания <span class="kbd">Enter</span></button>
+      <div class="rec-tools">
+        <button id="btnUndo" class="ghost">Удалить последнюю</button>
+        <button id="btnCsv" class="ghost">Скачать CSV</button>
+        <button id="btnClear" class="ghost danger">Очистить журнал</button>
+      </div>
+      <p id="recMsg" class="note"></p>
+    </details>
+  </aside>
+</main>
+
+<section class="journal">
+  <div class="jt">
+    <h2>Таблица 1. Зависимость ёмкости от зазора <span id="t1x" class="muted"></span></h2>
+    <table id="tab1"><thead><tr><th>№</th><th>d′, мм</th><th>C′, пФ</th><th>d″, мм</th><th>C″, пФ</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="jt">
+    <h2>Таблица 2. Зависимость ёмкости от перекрытия <span id="t2d" class="muted"></span></h2>
+    <table id="tab2"><thead><tr><th>№</th><th>x′, мм</th><th>C′, пФ</th><th>x″, мм</th><th>C″, пФ</th></tr></thead><tbody></tbody></table>
+  </div>
+  <details class="card check-card">
+    <summary>Проверить свою обработку</summary>
+    <p class="note">Расчёт методом парных точек по записанным строкам, где есть и прямой, и обратный ход. Сравните со своим результатом.</p>
+    <div id="checkOut" class="check-out"></div>
+  </details>
+</section>
+
+<footer class="foot">
+  СПбПУ · физический практикум · виртуальная версия работы «Плоский конденсатор». Модель: ёмкость с краевым эффектом (Палмер), последовательные слои диэлектрика, паразитная ёмкость, шум и систематика LCR-метра.
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
